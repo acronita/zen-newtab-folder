@@ -2,6 +2,7 @@
 // When the active tab is in a folder, Ctrl+T / the new tab button / middle-click
 // on the tab bar opens the new tab inside that folder, right after the active tab.
 // The New Tab button below the tabs in the sidebar still opens it at the bottom.
+// A search typed in a folder tab's address bar that Zen opens in a new tab joins the folder too.
 // Links opened from a folder tab go right below it, not at the end of the folder.
 // Ctrl+Shift+T puts a closed folder tab back in its folder.
 // Disable without uninstalling: about:config -> zen.newtab-in-folder.enabled = false
@@ -38,12 +39,22 @@
     return g;
   };
 
+  // Tab whose address bar just sent its search/URL to a new tab
+  // (zen.tabs.open-pinned-in-new-tab, Alt+Enter).
+  let urlbarSource = null; // { tab, until }
+
   const onTabOpen = (e) => {
-    if (!source) return;
-    // With replace-newtab the tab is only created when the URL bar is submitted.
-    if (!inCommand && !gURLBar.hasAttribute(URLBAR_FLAG)) return;
-    const origin = source;
+    let origin;
+    if (urlbarSource && Date.now() < urlbarSource.until) {
+      origin = urlbarSource.tab;
+    } else if (source && (inCommand || gURLBar.hasAttribute(URLBAR_FLAG))) {
+      // With replace-newtab the tab is only created when the URL bar is submitted.
+      origin = source;
+    } else {
+      return;
+    }
     source = null;
+    urlbarSource = null;
     if (!enabled()) return;
 
     const tab = e.target;
@@ -178,6 +189,25 @@
   cleanups.push(() => {
     if (BrowserCommands.openTab === hooked) BrowserCommands.openTab = original;
   });
+
+  // Typing in the address bar of a folder tab can open the result in a new tab.
+  const ui = window.gZenUIManager;
+  const originalWhere = ui?.getOpenUILinkWhere;
+  if (originalWhere) {
+    const hookedWhere = function (url, browser, where) {
+      const result = originalWhere.call(this, url, browser, where);
+      const tab = gBrowser.getTabForBrowser(browser);
+      const isNewTabSession = gURLBar.hasAttribute(URLBAR_FLAG);
+      if ((result === "tab" || result === "tabshifted") && !isNewTabSession && usableFolder(tab)) {
+        urlbarSource = { tab, until: Date.now() + 2000 };
+      }
+      return result;
+    };
+    ui.getOpenUILinkWhere = hookedWhere;
+    cleanups.push(() => {
+      if (ui.getOpenUILinkWhere === hookedWhere) delete ui.getOpenUILinkWhere;
+    });
+  }
 
   const urlbarWatcher = new MutationObserver(() => {
     if (!gURLBar.hasAttribute(URLBAR_FLAG)) source = null;

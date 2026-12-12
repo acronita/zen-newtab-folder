@@ -2,7 +2,7 @@
 
 **New Tab in Folder for Zen Browser, without Sine.**
 
-When the active tab is in a Zen folder, a new tab (Ctrl+T, the + button, middle-click on empty tab bar space) opens **inside that folder**, right after the active tab. The exception is the **New Tab** button below the tabs in the sidebar: it keeps Zen's default and opens the tab at the bottom, outside any folder. Links opened from a folder tab (middle-click, Ctrl+click, `target=_blank`) appear right below that tab instead of at the end of the folder. Ctrl+Shift+T puts a closed folder tab back in its folder, at its old position.
+When the active tab is in a Zen folder, a new tab (Ctrl+T, the + button, middle-click on empty tab bar space) opens **inside that folder**, right after the active tab. The exception is the **New Tab** button below the tabs in the sidebar: it keeps Zen's default and opens the tab at the bottom, outside any folder. A search or URL typed in a folder tab's address bar that Zen opens in a new tab (`zen.tabs.open-pinned-in-new-tab`, Alt+Enter) also opens inside the folder, right after that tab. Links opened from a folder tab (middle-click, Ctrl+click, `target=_blank`) appear right below that tab instead of at the end of the folder. Ctrl+Shift+T puts a closed folder tab back in its folder, at its old position.
 
 Works **without Sine or fx-autoconfig**: the project ships its own minimal loader built on Firefox's autoconfig.
 
