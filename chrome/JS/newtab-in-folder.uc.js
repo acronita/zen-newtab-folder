@@ -1,0 +1,146 @@
+// zen-newtab-folder: New Tab in Folder for Zen Browser.
+// When the active tab is in a folder, Ctrl+T / the new tab button / middle-click
+// on the tab bar opens the new tab inside that folder, right after the active tab.
+// Ctrl+Shift+T puts a closed folder tab back in its folder.
+// Disable without uninstalling: about:config -> zen.newtab-in-folder.enabled = false
+(() => {
+  "use strict";
+
+  if (location.href !== "chrome://browser/content/browser.xhtml") return;
+
+  const NS = "__zenNewTabInFolder";
+  window[NS]?.teardown();
+
+  const PREF = "zen.newtab-in-folder.enabled";
+  const enabled = () => Services.prefs.getBoolPref(PREF, true);
+  const BLANK = new Set(["about:blank", "about:newtab", "about:home"]);
+  const URLBAR_FLAG = "zen-newtab"; // set by Zen when zen.urlbar.replace-newtab=true
+
+  const cleanups = [];
+  const listen = (type, fn) => {
+    window.addEventListener(type, fn);
+    cleanups.push(() => window.removeEventListener(type, fn));
+  };
+
+  // ---------- New tab in folder ----------
+
+  // Tab that was active when the pending new-tab command started.
+  let source = null;
+  let inCommand = false;
+  const needsPinnedUrl = new WeakSet();
+
+  const usableFolder = (tab) => {
+    const g = tab?.group;
+    if (!g?.isZenFolder || g.isLiveFolder || g.hasAttribute("split-view-group")) return null;
+    if (tab.hasAttribute("zen-essential") || tab.hasAttribute("zen-glance-tab")) return null;
+    return g;
+  };
+
+  const onTabOpen = (e) => {
+    if (!source) return;
+    // With replace-newtab the tab is only created when the URL bar is submitted.
+    if (!inCommand && !gURLBar.hasAttribute(URLBAR_FLAG)) return;
+    const origin = source;
+    source = null;
+    if (!enabled()) return;
+
+    const tab = e.target;
+    const folder = usableFolder(origin);
+    if (!folder || origin !== gBrowser.selectedTab) return;
+    if (tab.getAttribute("zen-workspace-id") !== origin.getAttribute("zen-workspace-id")) return;
+
+    if (tab.group !== folder) {
+      if (tab.pinned || tab.group) return;
+      folder.addTabs([tab]); // Zen folders hold pinned tabs only; addTabs pins it
+    }
+    gBrowser.moveTabAfter(tab, origin);
+    needsPinnedUrl.add(tab);
+  };
+  listen("TabOpen", onTabOpen);
+
+  // Pinning stores about:newtab as the pinned URL. Replace it with the first real page.
+  const progress = {
+    onLocationChange(browser, webProgress, _req, uri) {
+      if (!webProgress.isTopLevel) return;
+      const tab = gBrowser.getTabForBrowser(browser);
+      if (!tab || !needsPinnedUrl.has(tab) || BLANK.has(uri.spec)) return;
+      needsPinnedUrl.delete(tab);
+      if (!tab.pinned) return;
+      Promise.resolve(window.gZenWindowSync?.setPinnedTabState(tab))
+        .then(() => window.gZenPinnedTabManager?.resetPinChangedUrl(tab))
+        .catch(console.error);
+    },
+  };
+
+  // ---------- Ctrl+Shift+T back into the folder ----------
+
+  // On restore the tab joins the folder while being created, then Zen drops it out when pinning it.
+  const restoring = new WeakMap();
+  const realTabs = (folder) => folder.tabs.filter((t) => !t.hasAttribute("zen-empty-tab"));
+
+  listen("TabGrouped", (e) => {
+    const tab = e.detail;
+    const folder = e.target;
+    if (!tab?.initializingTab || !folder?.isZenFolder || folder.isLiveFolder) return;
+    const list = realTabs(folder);
+    const i = list.indexOf(tab);
+    restoring.set(tab, { folder, before: list[i - 1], after: list[i + 1], removed: false });
+  });
+
+  listen("TabUngrouped", (e) => {
+    const info = restoring.get(e.detail);
+    if (info && e.detail.initializingTab && info.folder === e.target) info.removed = true;
+  });
+
+  listen("SSTabRestoring", (e) => {
+    const tab = e.target;
+    const info = restoring.get(tab);
+    restoring.delete(tab);
+    if (!enabled() || !info?.removed || tab.group || !info.folder.isConnected) return;
+    info.folder.addTabs([tab]);
+    if (info.before?.group === info.folder) gBrowser.moveTabAfter(tab, info.before);
+    else if (info.after?.group === info.folder) gBrowser.moveTabBefore(tab, info.after);
+  });
+
+  // ---------- New-tab command hook ----------
+
+  const original = BrowserCommands.openTab;
+  const hooked = function (...args) {
+    const urlbarWasOpen = gURLBar.hasAttribute(URLBAR_FLAG);
+    source = gBrowser.selectedTab;
+    inCommand = true;
+    try {
+      return original.apply(this, args);
+    } finally {
+      inCommand = false;
+      // Keep the source only if the command opened a new-tab URL bar session.
+      if (urlbarWasOpen || !gURLBar.hasAttribute(URLBAR_FLAG)) source = null;
+    }
+  };
+  BrowserCommands.openTab = hooked;
+  cleanups.push(() => {
+    if (BrowserCommands.openTab === hooked) BrowserCommands.openTab = original;
+  });
+
+  const urlbarWatcher = new MutationObserver(() => {
+    if (!gURLBar.hasAttribute(URLBAR_FLAG)) source = null;
+  });
+  urlbarWatcher.observe(gURLBar, { attributeFilter: [URLBAR_FLAG] });
+  cleanups.push(() => urlbarWatcher.disconnect());
+
+  gBrowser.addTabsProgressListener(progress);
+  cleanups.push(() => gBrowser.removeTabsProgressListener(progress));
+
+  const teardown = () => {
+    while (cleanups.length) {
+      try {
+        cleanups.pop()();
+      } catch (e) {
+        console.error(e);
+      }
+    }
+    if (window[NS]?.teardown === teardown) delete window[NS];
+  };
+  window[NS] = { teardown };
+  window.addEventListener("unload", teardown, { once: true });
+})();
