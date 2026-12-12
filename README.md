@@ -2,7 +2,7 @@
 
 **New Tab in Folder for Zen Browser, without Sine.**
 
-When the active tab is in a Zen folder, a new tab (Ctrl+T, the + button, middle-click on empty tab bar space) opens **inside that folder**, right after the active tab. Ctrl+Shift+T puts a closed folder tab back in its folder, at its old position.
+When the active tab is in a Zen folder, a new tab (Ctrl+T, the + button, middle-click on empty tab bar space) opens **inside that folder**, right after the active tab. Links opened from a folder tab (middle-click, Ctrl+click, `target=_blank`) appear right below that tab instead of at the end of the folder. Ctrl+Shift+T puts a closed folder tab back in its folder, at its old position.
 
 Works **without Sine or fx-autoconfig**: the project ships its own minimal loader built on Firefox's autoconfig.
 
@@ -55,9 +55,10 @@ Loader errors are written to `<profile>/chrome/JS/loader.log`.
 ## Details
 
 - Zen folders hold pinned tabs only, so the new tab is pinned; the first page it opens becomes its pinned URL.
+- Several links opened from the same tab keep their order below it, like Firefox's related tabs.
 - Works with both values of `zen.urlbar.replace-newtab`.
 - Live folders, split views, Essentials and Glance are left unchanged.
-- Uses internal Zen APIs (`BrowserCommands.openTab`, the URL bar's `zen-newtab` attribute, `folder.addTabs`, the `TabGrouped`/`TabUngrouped`/`SSTabRestoring` events, `gZenWindowSync`, `gZenPinnedTabManager`). A Zen update can break it.
+- Uses internal Zen APIs (`BrowserCommands.openTab`, the URL bar's `zen-newtab` attribute, `folder.addTabs`, the `TabGrouped`/`TabUngrouped`/`SSTabRestoring` events, `tab.openerTab`, `gZenWindowSync`, `gZenPinnedTabManager`). A Zen update can break it.
 
 ## Credits
 

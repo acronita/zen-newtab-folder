@@ -1,6 +1,7 @@
 // zen-newtab-folder: New Tab in Folder for Zen Browser.
 // When the active tab is in a folder, Ctrl+T / the new tab button / middle-click
 // on the tab bar opens the new tab inside that folder, right after the active tab.
+// Links opened from a folder tab go right below it, not at the end of the folder.
 // Ctrl+Shift+T puts a closed folder tab back in its folder.
 // Disable without uninstalling: about:config -> zen.newtab-in-folder.enabled = false
 (() => {
@@ -57,6 +58,48 @@
     needsPinnedUrl.add(tab);
   };
   listen("TabOpen", onTabOpen);
+
+  // ---------- Links opened from a folder tab ----------
+
+  // Links opened from a folder tab land at the end of the folder. Move them right
+  // below the tab they came from; consecutive links keep their order.
+  const pendingLinks = new WeakMap(); // new tab -> opener, until it joins the folder
+  let lastLink = null; // { opener, tab } for the most recent link from the selected tab
+
+  const placeLink = (tab, opener) => {
+    const folder = opener.group;
+    if (!folder?.isConnected || tab.group !== folder) return;
+    const prev = lastLink?.opener === opener ? lastLink.tab : null;
+    const tabs = gBrowser.tabs;
+    const anchor =
+      prev && prev !== tab && prev.isConnected && prev.group === folder &&
+      tabs.indexOf(prev) > tabs.indexOf(opener)
+        ? prev
+        : opener;
+    if (tab.previousElementSibling !== anchor) gBrowser.moveTabAfter(tab, anchor);
+    lastLink = { opener, tab };
+  };
+
+  listen("TabOpen", (e) => {
+    const tab = e.target;
+    const opener = tab.openerTab;
+    if (!enabled() || !opener || opener === tab || !usableFolder(opener)) return;
+    if (tab.hasAttribute("zen-essential") || tab.hasAttribute("zen-glance-tab")) return;
+    if (tab.group === opener.group) placeLink(tab, opener);
+    else pendingLinks.set(tab, opener);
+  });
+
+  listen("TabGrouped", (e) => {
+    const tab = e.detail;
+    const opener = tab && pendingLinks.get(tab);
+    if (!opener) return;
+    pendingLinks.delete(tab);
+    if (e.target === opener.group) placeLink(tab, opener);
+  });
+
+  listen("TabSelect", () => {
+    if (lastLink && gBrowser.selectedTab !== lastLink.opener) lastLink = null;
+  });
 
   // Pinning stores about:newtab as the pinned URL. Replace it with the first real page.
   const progress = {
