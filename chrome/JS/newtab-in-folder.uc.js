@@ -1,6 +1,7 @@
 // zen-newtab-folder: New Tab in Folder for Zen Browser.
 // When the active tab is in a folder, Ctrl+T / the new tab button / middle-click
 // on the tab bar opens the new tab inside that folder, right after the active tab.
+// The New Tab button below the tabs in the sidebar still opens it at the bottom.
 // Links opened from a folder tab go right below it, not at the end of the folder.
 // Ctrl+Shift+T puts a closed folder tab back in its folder.
 // Disable without uninstalling: about:config -> zen.newtab-in-folder.enabled = false
@@ -147,8 +148,21 @@
 
   // ---------- New-tab command hook ----------
 
+  // The New Tab button below the tabs in the sidebar keeps Zen's default:
+  // the new tab goes to the bottom, outside any folder.
+  const SIDEBAR_BUTTONS = new Set(["tabs-newtab-button", "vertical-tabs-newtab-button"]);
+  const fromSidebarButton = (event) => {
+    // A XUL command event wraps the one that caused it; the innermost targets the button.
+    while (event?.sourceEvent) event = event.sourceEvent;
+    return SIDEBAR_BUTTONS.has(event?.target?.id);
+  };
+
   const original = BrowserCommands.openTab;
   const hooked = function (...args) {
+    if (fromSidebarButton(args[0]?.event)) {
+      source = null;
+      return original.apply(this, args);
+    }
     const urlbarWasOpen = gURLBar.hasAttribute(URLBAR_FLAG);
     source = gBrowser.selectedTab;
     inCommand = true;
